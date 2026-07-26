@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.env
+venv/
+.venv/
+rag/
+chroma_db/*
+!chroma_db/.gitkeep
+eval_results/
+.pytest_cache/
+*.egg-info/
+.DS_Store

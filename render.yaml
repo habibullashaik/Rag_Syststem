@@ -1,0 +1,31 @@
+# Render Blueprint — enables one-click deploy via "New +" -> "Blueprint" in the
+# Render dashboard, pointing at this repo. Render reads this file automatically.
+# Docs: https://render.com/docs/blueprint-spec
+
+services:
+  - type: web
+    name: rag-system-api
+    runtime: docker
+    plan: free               # 512MB RAM / 0.1 CPU — see README deployment notes
+                              # about memory risk before relying on this for a demo.
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false           # secret — set manually in the Render dashboard
+      - key: GROQ_MODEL
+        value: llama-3.3-70b-versatile
+      - key: EMBEDDING_MODEL
+        value: BAAI/bge-small-en-v1.5
+      - key: RERANKER_MODEL
+        value: cross-encoder/ms-marco-MiniLM-L-6-v2
+      - key: CHROMA_PERSIST_DIR
+        value: ./chroma_db
+      - key: CHROMA_COLLECTION_NAME
+        value: rag_documents
+      - key: LOG_LEVEL
+        value: INFO
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: API_KEY
+        sync: false           # optional — leave unset to disable auth
