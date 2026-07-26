@@ -174,20 +174,92 @@ Full interactive docs at `/docs` (Swagger) or `/redoc`.
 
 ## 8. Deploying this as a portfolio project
 
-A few free/cheap options that work well with this repo as-is:
+### What we found in practice
 
-- **Render** or **Railway** — connect your GitHub repo, they build from the `Dockerfile`
-  automatically. Add `GROQ_API_KEY` as an environment variable in their dashboard. Free tiers
-  exist on both; note free-tier containers usually sleep after inactivity.
-- **Fly.io** — `fly launch` picks up the Dockerfile; has a free allowance.
-- **Hugging Face Spaces (Docker SDK)** — free, and puts your project right next to your
-  portfolio if you're already using HF.
+Render's **free** tier is 512MB RAM / 0.1 CPU. This stack loads PyTorch plus two models
+(embedding + reranker), and in testing it **hits an out-of-memory kill on Render's free tier**
+(`Out of memory (used over 512Mi)` in the deploy logs). Render's paid tiers that actually add
+RAM start at **Standard, $25/mo** (the $7/mo Starter tier is still 512MB — it doesn't fix this).
 
-Whichever you pick: set `GROQ_API_KEY` as a secret/environment variable in that platform's
-dashboard — never commit `.env` to git (`.gitignore` already excludes it).
+**Hugging Face Spaces' free CPU Basic tier gives 16GB RAM**, which comfortably fits this stack
+at no cost. That's the recommended free path for this project. Steps for both are below.
 
-For the vector store on a free-tier host with ephemeral disk, re-run `/ingest` after each
-cold start, or mount a persistent volume if the platform offers one (Render and Fly.io both do).
+---
+
+### Option A: Hugging Face Spaces (recommended — free, 16GB RAM)
+
+1. Create a free account at **huggingface.co** if you don't have one.
+2. Go to **huggingface.co/new-space**.
+   - **Space name**: e.g. `production-rag-system`
+   - **License**: your choice
+   - **Select the Space SDK**: **Docker** → choose the **Blank** Docker template
+   - **Space hardware**: **CPU basic · Free**
+   - **Visibility**: Public (so it's linkable from your resume)
+3. Click **Create Space**. HF creates a new git repo for it (separate from your GitHub repo —
+   this is normal; Spaces are their own git remote).
+4. Clone it locally and copy in the deployment-specific files:
+   ```bash
+   git clone https://huggingface.co/spaces/YOUR_HF_USERNAME/production-rag-system
+   cd production-rag-system
+
+   # Copy your project files in
+   cp -r /path/to/rag-system/app .
+   cp -r /path/to/rag-system/frontend .
+   cp -r /path/to/rag-system/scripts .
+   cp /path/to/rag-system/requirements.txt .
+
+   # Use the HF-specific Dockerfile and README (port 7860, UID 1000, YAML frontmatter)
+   cp /path/to/rag-system/deploy/huggingface/Dockerfile .
+   cp /path/to/rag-system/deploy/huggingface/README.md .
+   ```
+   Edit the `README.md` you just copied — replace `YOUR_USERNAME` in the GitHub link with your
+   actual GitHub username (or remove the line if you haven't pushed to GitHub separately).
+5. Commit and push:
+   ```bash
+   git add .
+   git commit -m "Deploy production RAG system"
+   git push
+   ```
+6. In the Space's web page, go to **Settings → Variables and secrets** → **New secret**:
+   - Name: `GROQ_API_KEY`, Value: your actual key
+   - (Optional) add `EMBEDDING_MODEL`, `RERANKER_MODEL`, etc. as **Variables** if you want to
+     override the defaults in `app/config.py` — otherwise the built-in defaults are used.
+7. The Space rebuilds automatically on push. Watch the **Logs** tab (via the "..." menu or the
+   Space's build view) — first build takes a few minutes (installing torch + downloading models).
+8. Once it says **Running**, your app is live at:
+   `https://YOUR_HF_USERNAME-production-rag-system.hf.space`
+   - Chat UI: that URL + `/ui/`
+   - API docs: that URL + `/docs`
+
+**Known limitation:** like Render's free tier, Spaces' disk resets on rebuild/sleep — re-ingest
+a document if you're demoing this after it's been idle a while. This doesn't affect RAM/OOM.
+
+---
+
+### Option B: Render (works, but needs a paid tier to avoid OOM)
+
+If you'd rather stay on Render — e.g. because you want the `render.yaml` Blueprint / IaC story
+for your resume — you have two ways to make it actually run:
+
+1. **Upgrade to Standard ($25/mo, 2GB RAM)** in the instance type selector, keeping everything
+   else identical to the free-tier steps. This is the simplest fix but costs money.
+2. **Shrink the memory footprint** to try to fit in 512MB (not guaranteed, but worth trying
+   before paying):
+   - Swap `EMBEDDING_MODEL` to a smaller one, e.g. `sentence-transformers/all-MiniLM-L6-v2`
+     (~90MB vs bge-small's ~130MB)
+   - Consider disabling the reranker by default (`use_reranker: false`) to skip loading the
+     cross-encoder model entirely — you lose the reranking feature but keep the rest working
+   - Neither is guaranteed to get you under 512MB once PyTorch's own overhead is included
+
+Given the tradeoffs, Hugging Face Spaces is the more reliable free option for this specific
+project — Render is a fine choice for lighter FastAPI services that don't load ML models.
+
+---
+
+### Either way
+
+Never commit `.env` to git (`.gitignore` already excludes it) — always set `GROQ_API_KEY`
+through the platform's secret/environment variable UI.
 
 ---
 
@@ -198,8 +270,10 @@ This project demonstrates:
 - Two-stage retrieval (bi-encoder + cross-encoder) — a real production technique, not just naive top-k
 - Systematic evaluation with RAGAS rather than "it looked right when I tried it"
 - Clean API design with FastAPI (validation, error handling, auth, health checks)
-- Containerized, reproducible deployment (Docker, docker-compose, non-root container user, healthchecks)
+- Containerized, reproducible deployment (Docker, docker-compose, IaC via Render Blueprint, non-root container user, healthchecks)
 - A tested codebase (10 passing unit tests with mocked externalities — shows you think about CI, not just demos)
+- Debugging a real production constraint (diagnosed and worked around a memory-limited free-tier
+  deployment rather than just accepting the first error) — a good, honest story for an interview
 
 ---
 
